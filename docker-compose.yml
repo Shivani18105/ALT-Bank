@@ -1,0 +1,39 @@
+# ALT Bank local stack:  cp .env.example .env  (edit secrets)  &&  docker compose up --build
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-altbank}
+      POSTGRES_USER: ${DATABASE_USERNAME:?set DATABASE_USERNAME in .env}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"        # bound to localhost only
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/docker-init:/docker-entrypoint-initdb.d:ro   # also creates the altbank_perf database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  alt-bank-api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-altbank}
+      DATABASE_USERNAME: ${DATABASE_USERNAME}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD}
+      ALT_JWT_SECRET: ${ALT_JWT_SECRET:?set ALT_JWT_SECRET (>= 32 chars) in .env}
+      ALT_WORKER_POOL_SIZE: ${ALT_WORKER_POOL_SIZE:-10}
+      HIKARI_MAX_POOL_SIZE: ${HIKARI_MAX_POOL_SIZE:-20}
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:
