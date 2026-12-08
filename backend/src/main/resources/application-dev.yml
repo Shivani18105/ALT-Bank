@@ -1,0 +1,10 @@
+# Development: demo seed data (incl. demo credentials), Swagger UI, human-readable logs.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed
+altbank:
+  demo:
+    enabled: true
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
