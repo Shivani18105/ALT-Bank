@@ -1,9 +1,9 @@
 # Requirements analysis & traceability (Phase 1 / final self-review)
 
 Source of truth: *Banking Transaction Processing System – candidate briefing* and *B.Tech assignment* PDFs.
-Legend — **Implemented**: code/SQL exists. **Tested**: an automated test exists *and has been written to prove it* — **not yet executed by the scaffold author** (no Maven/Docker/Postgres available); run `mvn verify`. **Documented**: described in docs.
+Legend — **Implemented**: code/SQL exists. **Tested**: automated tests were executed successfully by the project user on 2026-12-07 (`mvn -f backend/pom.xml verify`: 18 unit tests and 46 integration tests passed). Benchmark and EXPLAIN status reflects the recorded run outputs. **Documented**: described in docs.
 
-| # | Mandatory requirement (PDF) | Implemented | Tested (written) | Documented | Where |
+| # | Mandatory requirement (PDF) | Implemented | Verified (run) | Documented | Where |
 |---|---|---|---|---|---|
 | 1 | Java 17+, Maven | YES | – | YES | `backend/pom.xml` |
 | 2 | PostgreSQL (or MySQL) | YES | YES (Testcontainers) | YES | `database/` |
@@ -20,18 +20,18 @@ Legend — **Implemented**: code/SQL exists. **Tested**: an automated test exist
 | 13 | SLF4J + Logback, structured logs, levels, no secrets | YES | partial (masker unit test) | YES | `logback-spring.xml` |
 | 14 | Custom exceptions (4 named + more) | YES | YES | YES | `exception/` |
 | 15 | Normalized DDL: PK/FK/CHECK/UNIQUE | YES | YES (constraint tests) | YES | `database/migrations` |
-| 16 | Indexes created and justified | YES | EXPLAIN pending | YES | V5, design note §7 |
+| 16 | Indexes created and justified | YES | YES (plans captured; planner used relevant indexes for lookups/reports; see analysis) | YES | V5, design note §7, `docs/database/explain-analysis.md` |
 | 17 | Joins, aggregates, grouping, filtering, transactional SQL | YES | – | YES | `database/reports` |
 | 18 | 5 required reports | YES | – (run via API) | YES | `report1…5` |
-| 19 | EXPLAIN/ANALYZE on ≥ 3 queries | script YES | **PENDING (run it)** | template | `database/explain`, `docs/database/explain-analysis.md` |
-| 20 | ≥ 50,000 simulated transactions | tool YES | **PENDING (run it)** | YES | `PerformanceRunner` |
-| 21 | 1/5/10/20 worker comparison; time, success/fail, TPS, bottlenecks | tool YES | **PENDING (run it)** | template | `docs/performance` |
+| 19 | EXPLAIN/ANALYZE on ≥ 3 queries | script YES | YES (six plans captured) | YES | `database/explain`, `docs/database/explain-output.txt`, `docs/database/explain-analysis.md` |
+| 20 | ≥ 50,000 simulated transactions | tool YES | YES (50,000 requests per worker-count run; invariants OK) | YES | `PerformanceRunner`, `performance/results/latest.md` |
+| 21 | 1/5/10/20 worker comparison; time, success/fail, TPS, bottlenecks | tool YES | YES (all four worker counts run) | YES | `performance/results/latest.md`, `docs/performance/performance-report.md` |
 | 22 | Explain why throughput stops scaling | – | – | YES | `docs/performance/performance-report.md` §3 |
 | 23 | Unit tests | YES | YES | YES | `src/test/.../unit` |
 | 24 | Concurrency-focused integration tests (mandatory ₹10,000 scenario) | YES | YES | YES | `ConcurrencyIT` |
 | 25 | Duplicate-ID automated test | YES | YES | YES | `ConcurrencyIT` |
 | 26 | Rollback test | YES | YES | YES | `RollbackIT` |
-| 27 | Sample structured logs | specimen | – | YES (marked illustrative) | `docs/sample-logs` |
+| 27 | Sample structured logs | YES | YES (captured from successful integration-test run) | YES | `docs/sample-logs/sample-structured-logs.jsonl` |
 | 28 | Architecture + ER diagrams | YES (Mermaid) | N/A | YES | `docs/architecture`, `docs/er-diagram` |
 | 29 | README with setup/run/demo | YES | – | YES | `README.md` |
 | 30 | DDL, seed data, reporting SQL | YES | – | YES | `database/` |
@@ -53,7 +53,11 @@ JWT/RBAC, lockout, rate limiting, Flyway, Docker, Micrometer/Prometheus, OpenAPI
 Kept: Java 17, Spring Boot, PostgreSQL, Flyway, Logback JSON, Testcontainers, Docker, OpenAPI, Micrometer, BCrypt, JWT.
 Changed on purpose: **Spring JDBC instead of JPA/Hibernate** (explicit locking/SQL, fewer hidden queries, assignment prefers SQL proficiency); **static no-build UI instead of React/Vite** (no Node toolchain, single origin, strict CSP, verifiable here). Both are easy to swap if your evaluator prefers them.
 
-## Known gaps to close before submission
-1. Run the build and all tests; fix compile/config problems if any.
-2. Run the benchmark + EXPLAIN and paste real results.
-3. Replace the illustrative sample logs with captured ones.
+## Verification status
+
+- `mvn -f backend/pom.xml verify`: BUILD SUCCESS; 18 unit tests and 46 integration tests passed.
+- 50,000-request performance workload: completed at 1, 5, 10, and 20 workers; every run reported invariants `OK`.
+- EXPLAIN ANALYZE: six plans captured and interpreted in `docs/database/explain-analysis.md`.
+- Sample structured logs: replaced with captured records from the integration-test run.
+
+The benchmark did not record host RAM or disk specifications; these are marked as not recorded in the performance report rather than inferred.
