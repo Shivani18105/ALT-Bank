@@ -79,7 +79,7 @@ Set secrets through environment variables or a local `.env` file. Never commit c
 
 - [Step-by-step run guide](RUN_GUIDE.md)
 - [Architecture documentation](docs/architecture/architecture.md)
-- [Database documentation](docs/database/README.md)
+- [Database query plans and analysis](docs/database/explain-analysis.md)
 - [Security documentation](docs/security/security.md)
 - [Performance report](docs/performance/performance-report.md)
 
