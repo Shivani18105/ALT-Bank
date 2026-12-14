@@ -1,78 +1,85 @@
-# 🏦 ALT Bank – Multi-Threaded Banking Transaction Processing System
+# ALT Bank
 
-A robust banking transaction processing system built using **Java 17, Spring Boot 3, PostgreSQL 16, and Docker**. ALT Bank is designed to process deposits, withdrawals, and fund transfers concurrently while maintaining data consistency, transaction integrity, and financial accuracy.
+ALT Bank is a Java 17 and Spring Boot banking application backed by PostgreSQL. It demonstrates safe processing of deposits, withdrawals, and transfers when many requests arrive at the same time.
 
-The system uses a bounded worker thread pool, database-level transaction management, pessimistic locking, and idempotency mechanisms to ensure reliable banking operations under concurrent workloads.
+The application combines database transactions, row-level locking, idempotency keys, and a bounded worker pool to protect balances and transaction records. It includes a browser interface, a REST API, role-based access control, audit history, and performance tooling.
 
----
+## Features
 
-## 📌 Project Overview
+- Customer, account, and transaction management
+- Deposits, withdrawals, and transfers through a REST API and web interface
+- Concurrent transaction processing with pessimistic database locks
+- Duplicate request protection, balance checks, and automatic rollback on failure
+- JWT authentication and role-based authorization
+- Transaction audit records and structured application logs
+- Health and Prometheus metrics endpoints
+- SQL reports and performance testing utilities
 
-ALT Bank is a modular-monolith banking application that demonstrates how real-world financial transaction systems handle concurrent requests safely.
+## Technology
 
-Multiple customers can perform banking operations simultaneously without causing inconsistent account balances, duplicate transactions, or unauthorized financial operations.
+- Java 17, Spring Boot 3, Maven
+- PostgreSQL 16
+- Flyway database migrations
+- Docker Compose
+- HTML, CSS, and JavaScript served by the backend
 
-The application supports multiple banking channels:
+## Run with Docker
 
-- ATM Banking
-- Internet Banking
-- Mobile Banking
-- Branch Banking
+1. Install Docker Desktop or Docker Engine with Compose v2.
+2. Copy `.env.example` to `.env` and replace the placeholder values for `DATABASE_PASSWORD` and `ALT_JWT_SECRET`. Use a JWT secret of at least 32 characters. Keep `.env` private; it is ignored by Git.
+3. From the repository root, start the application:
 
-### Key Objectives
+   ```bash
+   docker compose up --build
+   ```
 
-- Process multiple banking transactions concurrently.
-- Prevent duplicate transaction execution.
-- Maintain accurate account balances.
-- Prevent overdrafts and race conditions.
-- Ensure atomicity using database transactions.
-- Maintain an immutable transaction audit trail.
-- Generate structured application logs.
-- Measure system performance under different worker-thread configurations.
+4. Open [http://localhost:8080](http://localhost:8080). The development profile also provides Swagger UI at [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html).
 
----
+Check application health at [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health). Demo accounts and credentials are documented in [RUN_GUIDE.md](RUN_GUIDE.md).
 
-## ✨ Key Features
+## Run locally without Docker
 
-### 1. Customer and Account Management
+Install JDK 17+, Maven 3.9+, and PostgreSQL 14+ (16 recommended). Create the `altbank` database and configure the environment variables described in `.env.example`. Then run:
 
-- Customer registration and management.
-- Bank account creation.
-- Account balance management.
-- Active and inactive account status.
-- Transaction history.
+```bash
+mvn -f backend/pom.xml spring-boot:run
+```
 
-### 2. Banking Transactions
+For database setup, demo credentials, API examples, tests, and performance runs, see the [step-by-step run guide](RUN_GUIDE.md).
 
-- Deposit money.
-- Withdraw money.
-- Transfer money between accounts.
-- Transaction status tracking.
-- Transaction validation.
-- Support for multiple banking channels.
+## Build and tests
 
-### 3. Concurrent Transaction Processing
+From the repository root:
 
-- Bounded worker thread pool.
-- Configurable worker-thread count.
-- Concurrent transaction execution.
-- Pessimistic database row locking.
-- Deterministic account-locking order.
-- Protection against race conditions and lost updates.
+```bash
+mvn -f backend/pom.xml package
+mvn -f backend/pom.xml test
+mvn -f backend/pom.xml verify
+```
 
-### 4. Transaction Safety
+`verify` includes integration tests that use Testcontainers and therefore requires Docker to be running.
 
-- Database transaction management.
-- Idempotency using unique transaction IDs.
-- Duplicate transaction prevention.
-- Automatic rollback on failures.
-- Balance validation.
-- Prevention of negative account balances.
+## Repository layout
 
-### 5. Security
+```text
+backend/       Spring Boot application, tests, and Maven build
+database/      Flyway migrations, seed data, and SQL reports
+frontend/      Static web interface served by the backend
+docs/          Architecture, database, security, and performance notes
+scripts/       Demo, performance, and database helper scripts
+```
 
-- JWT-based authentication.
-- Role-Based Access Control (RBAC).
-- BCrypt password hashing.
-- Login rate limiting
- 
+The Maven build packages files from `database/` and `frontend/public/` as application resources. Some IDE Java project diagnostics may flag those resource folders as outside `backend/`; that is expected for this repository layout. Maven resolves the paths relative to `backend/pom.xml` and includes them in the packaged application.
+
+## Configuration and security
+
+Set secrets through environment variables or a local `.env` file. Never commit credentials, production tokens, or real customer data. The development profile is intended for local use and enables demo data; use the production profile and deployment guidance in [RUN_GUIDE.md](RUN_GUIDE.md) for deployment.
+
+## Documentation
+
+- [Step-by-step run guide](RUN_GUIDE.md)
+- [Architecture documentation](docs/architecture/architecture.md)
+- [Database documentation](docs/database/README.md)
+- [Security documentation](docs/security/security.md)
+- [Performance report](docs/performance/performance-report.md)
+
