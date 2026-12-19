@@ -1,0 +1,23 @@
+# javac --release 17 compile checks (Java 17 language level) performed on 2026-12-11
+# Libraries: Spring 4.3 jars (JDBC/TX/context), HikariCP, pgjdbc, SLF4J/Logback, Jackson, JUnit 5; stand-ins for Spring Boot, Micrometer, logstash,
+# Spring test/MockMvc and Testcontainers signatures (Maven Central was unreachable). A stand-in check proves our code is consistent with the
+# signatures we assumed, not with the real library versions, so 'mvn verify' remains the final word.
+
+## 1. Main classes changed in this revision (-Xlint:all, warnings would be listed)
+javac exit code: 0
+
+## 2. Integration tests (type-checked through attribution against the stand-ins)
+type-check ok: AbstractPostgresIT
+type-check ok: ScriptedHooks
+type-check ok: RollbackIT
+type-check ok: RetryIT
+type-check ok: ForcedOrderingIT
+type-check ok: ReportsIT
+type-check ok: StructuredLogIT
+type-check ok: ConcurrencyIT
+type-check ok: ConcurrencyHarness
+type-check ok: BackpressureIT
+
+## 3. Not type-checked here: ApiSecurityIT (needs the real MockMvc/Security test API; only 1 assertion value changed, FAILED -> REJECTED) and SupportClassesTest (needs jjwt; unchanged)
+
+## 4. Unit tests that were COMPILED AND RUN: see unit-tests-run.txt (26 tests)

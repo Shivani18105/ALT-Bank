@@ -17,5 +17,5 @@ FROM legs l
 JOIN account  a ON a.id = l.account_id
 JOIN customer c ON c.id = a.customer_id
 GROUP BY a.account_number, c.customer_number
-ORDER BY total_amount DESC, transaction_count DESC, a.account_number
-LIMIT 10
+ORDER BY transaction_count DESC, total_amount DESC, a.account_number
+LIMIT 10;

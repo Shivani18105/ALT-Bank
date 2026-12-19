@@ -12,6 +12,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Executes the reporting SQL files from database/reports (packaged on the classpath under /reports). */
 @Repository
@@ -23,12 +24,17 @@ public class ReportRepository {
         this.jdbc = jdbc;
     }
 
+    /** The SQL files never change at runtime, so each one is read from the classpath once. */
+    private static final Map<String, String> SQL_CACHE = new ConcurrentHashMap<>();
+
     private static String sql(String name) {
-        try (var in = new ClassPathResource("reports/" + name + ".sql").getInputStream()) {
-            return StreamUtils.copyToString(in, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Missing report SQL: " + name, e);
-        }
+        return SQL_CACHE.computeIfAbsent(name, n -> {
+            try (var in = new ClassPathResource("reports/" + n + ".sql").getInputStream()) {
+                return StreamUtils.copyToString(in, StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Missing report SQL: " + n, e);
+            }
+        });
     }
 
     public List<Map<String, Object>> topAccounts() {
@@ -48,7 +54,7 @@ public class ReportRepository {
     }
 
     public List<Map<String, Object>> customerHistory(String customerNumber, int limit, int offset) {
-        return jdbc.queryForList(sql("report5_customer_history"), customerNumber, customerNumber, limit, offset);
+        return jdbc.queryForList(sql("report5_customer_history"), customerNumber, limit, offset);
     }
 
     public Map<String, Object> summary() {

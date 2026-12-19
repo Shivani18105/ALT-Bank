@@ -1,0 +1,1 @@
+package org.springframework.test.web.servlet; public class MockResp { public int getStatus(){return 0;} public String getContentAsString() throws java.io.UnsupportedEncodingException {return "";} public String getHeader(String n){return null;} }

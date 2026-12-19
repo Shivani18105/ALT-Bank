@@ -1,0 +1,1 @@
+package org.testcontainers.containers; public class PostgreSQLContainer<S extends PostgreSQLContainer<S>> { public PostgreSQLContainer(String i){} public void start(){} public String getJdbcUrl(){return "";} public String getUsername(){return "";} public String getPassword(){return "";} }

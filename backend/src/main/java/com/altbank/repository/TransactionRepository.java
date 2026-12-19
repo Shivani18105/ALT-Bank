@@ -121,6 +121,19 @@ public class TransactionRepository {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", rows);
     }
 
+    /**
+     * Records a non-lifecycle audit event (duplicate replay / conflict) for an existing transaction.
+     * Never touches balances; the previous and new status are both the transaction's current terminal status.
+     */
+    public void insertAuditEvent(long txnRef, String eventType, TransactionStatus status, String reason,
+                                 TransactionCommand cmd) {
+        jdbc.update("""
+                INSERT INTO transaction_audit (transaction_ref, event_type, previous_status, new_status, reason, actor,
+                                               channel, thread_name, correlation_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", txnRef, eventType, status.name(), status.name(), reason,
+                cmd.requestedBy(), cmd.channel().name(), Thread.currentThread().getName(), cmd.correlationId());
+    }
+
     public void insertFailure(long txnRef, String category, String reason, String technicalDetail) {
         jdbc.update("""
                 INSERT INTO failed_transaction (transaction_ref, error_category, reason, technical_detail, thread_name)
@@ -150,7 +163,7 @@ public class TransactionRepository {
     public List<AuditEntryView> findAudit(String transactionId) {
         return jdbc.query("""
                 SELECT a.previous_status, a.new_status, a.reason, a.actor, a.channel, a.thread_name, a.duration_ms,
-                       a.correlation_id, a.created_at
+                       a.correlation_id, a.created_at, a.event_type
                 FROM transaction_audit a JOIN bank_transaction t ON t.id = a.transaction_ref
                 WHERE t.transaction_id = ? ORDER BY a.id""",
                 (rs, i) -> {
@@ -158,7 +171,7 @@ public class TransactionRepository {
                     return new AuditEntryView(rs.getString("previous_status"), rs.getString("new_status"),
                             rs.getString("reason"), rs.getString("actor"), rs.getString("channel"),
                             rs.getString("thread_name"), rs.wasNull() ? null : d, rs.getString("correlation_id"),
-                            rs.getTimestamp("created_at").toInstant());
+                            rs.getTimestamp("created_at").toInstant(), rs.getString("event_type"));
                 }, transactionId);
     }
 }

@@ -1,0 +1,1 @@
+package net.logstash.logback.encoder; public class LogstashEncoder { public void setContext(ch.qos.logback.core.Context c){} public void setCustomFields(String s){} public void start(){} public byte[] encode(ch.qos.logback.classic.spi.ILoggingEvent e){return null;} }

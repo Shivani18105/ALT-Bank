@@ -27,6 +27,12 @@ public record TransactionResult(
         return status == TransactionStatus.SUCCESS;
     }
 
+    /** Same outcome with a different duration (used to report the end-to-end time including the commit). */
+    public TransactionResult withDurationMs(long newDurationMs) {
+        return new TransactionResult(transactionId, type, status, amount, currency, sourceAccount, destinationAccount,
+                channel, errorCode, failureReason, correlationId, processedAt, newDurationMs, duplicate);
+    }
+
     public TransactionResult asDuplicate() {
         return new TransactionResult(transactionId, type, status, amount, currency, sourceAccount, destinationAccount,
                 channel, errorCode, failureReason, correlationId, processedAt, durationMs, true);

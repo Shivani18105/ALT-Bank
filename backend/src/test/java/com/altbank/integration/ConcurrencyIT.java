@@ -8,6 +8,7 @@ import com.altbank.transaction.TransactionExecutionService;
 import com.altbank.transaction.TransactionProcessor;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.math.BigDecimal;
@@ -22,6 +23,7 @@ class ConcurrencyIT extends AbstractPostgresIT {
 
     @Autowired TransactionProcessor processor;
     @Autowired TransactionExecutionService executionService;
+    @Autowired MeterRegistry meterRegistry;
 
     private TransactionCommand withdraw(String acct, String amount) {
         return TransactionCommand.withdrawal(txnId("WD"), acct, new BigDecimal(amount), Channel.ATM, "corr-test-0001", "tester");
@@ -47,6 +49,12 @@ class ConcurrencyIT extends AbstractPostgresIT {
         return sum;
     }
 
+    /** pg_stat_database is updated lazily by each backend; wait long enough for the numbers to be complete. */
+    private long settledDeadlockCount() throws InterruptedException {
+        Thread.sleep(2_500);
+        return count("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()");
+    }
+
     /** TEST 1 (mandatory scenario): Rs 10,000 with concurrent withdrawals of 7,000 and 5,000 - repeated 25 times. */
     @RepeatedTest(25)
     void mandatoryScenario_onlyOneOfTwoCompetingWithdrawalsSucceeds() throws Exception {
@@ -58,7 +66,7 @@ class ConcurrencyIT extends AbstractPostgresIT {
         assertEquals(1, ok, "exactly one withdrawal must succeed");
         TransactionResult loser = results.stream().filter(r -> !r.isSuccess()).findFirst().orElseThrow();
         assertEquals("INSUFFICIENT_BALANCE", loser.errorCode());
-        assertEquals(TransactionStatus.FAILED, loser.status());
+        assertEquals(TransactionStatus.REJECTED, loser.status(), "insufficient balance is a business rejection, not a technical failure");
 
         BigDecimal finalBalance = balance(acct);
         assertTrue(finalBalance.compareTo(new BigDecimal("3000.00")) == 0 || finalBalance.compareTo(new BigDecimal("5000.00")) == 0,
@@ -105,7 +113,9 @@ class ConcurrencyIT extends AbstractPostgresIT {
         assertTrue(results.stream().allMatch(TransactionResult::isSuccess));
         assertEquals(0, balance(acct).compareTo(new BigDecimal("1250.00")));
         assertEquals(1, count("SELECT COUNT(*) FROM bank_transaction WHERE transaction_id = ?", id));
-        assertEquals(2, count("SELECT COUNT(*) FROM transaction_audit a JOIN bank_transaction t ON t.id = a.transaction_ref WHERE t.transaction_id = ?", id));
+        // The original request produced the two lifecycle rows; every one of the 19 replays left its own audit event.
+        assertEquals(2, count("SELECT COUNT(*) FROM transaction_audit a JOIN bank_transaction t ON t.id = a.transaction_ref WHERE t.transaction_id = ? AND a.event_type = 'STATE_CHANGE'", id));
+        assertEquals(19, count("SELECT COUNT(*) FROM transaction_audit a JOIN bank_transaction t ON t.id = a.transaction_ref WHERE t.transaction_id = ? AND a.event_type = 'DUPLICATE_REPLAY'", id));
     }
 
     @Test
@@ -122,6 +132,10 @@ class ConcurrencyIT extends AbstractPostgresIT {
         TransactionCommand different = TransactionCommand.withdrawal(id, acct, new BigDecimal("999.00"), Channel.ATM, "corr-test-0003", "tester");
         assertThrows(com.altbank.exception.DuplicateTransactionException.class, () -> processor.process(different));
         assertEquals(0, balance(acct).compareTo(new BigDecimal("400.00")));
+        // Both duplicate attempts are traceable in the audit trail; neither touched the balance or the stored outcome.
+        assertEquals(1, count("SELECT COUNT(*) FROM transaction_audit a JOIN bank_transaction t ON t.id = a.transaction_ref WHERE t.transaction_id = ? AND a.event_type = 'DUPLICATE_REPLAY'", id));
+        assertEquals(1, count("SELECT COUNT(*) FROM transaction_audit a JOIN bank_transaction t ON t.id = a.transaction_ref WHERE t.transaction_id = ? AND a.event_type = 'DUPLICATE_CONFLICT'", id));
+        assertEquals(1, count("SELECT COUNT(*) FROM bank_transaction WHERE transaction_id = ? AND status = 'SUCCESS'", id));
     }
 
     /** TEST 4: many concurrent transfers out of / into the same account conserve money. */
@@ -147,7 +161,8 @@ class ConcurrencyIT extends AbstractPostgresIT {
     void oppositeDirectionTransfers_doNotDeadlock() throws Exception {
         String a = newAccount("100000.00");
         String b = newAccount("100000.00");
-        long deadlocksBefore = count("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()");
+        long deadlocksBefore = settledDeadlockCount();
+        double retriesBefore = meterRegistry.counter("transaction.retries").count();
         List<TransactionCommand> cmds = new ArrayList<>();
         for (int i = 0; i < 150; i++) {
             cmds.add(transfer(a, b, "10.00"));
@@ -157,8 +172,12 @@ class ConcurrencyIT extends AbstractPostgresIT {
         assertTrue(results.stream().allMatch(TransactionResult::isSuccess), "no transfer may fail with a technical error");
         assertEquals(0, totalBalance(a, b).compareTo(new BigDecimal("200000.00")));
         assertEquals(0, balance(a).compareTo(new BigDecimal("100000.00")), "equal flows in both directions net out");
-        long deadlocksAfter = count("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()");
-        assertEquals(deadlocksBefore, deadlocksAfter, "PostgreSQL must not have detected any deadlock");
+        // A deadlock victim would have been retried and could still finish as SUCCESS, so "all succeeded" proves nothing
+        // about deadlocks. Two independent detectors: the application's retry counter (exact, immediate) ...
+        assertEquals(retriesBefore, meterRegistry.counter("transaction.retries").count(), 0.0,
+                "no attempt may have been a deadlock victim (retry counter must not move)");
+        // ... and PostgreSQL's own counter, read after the statistics have been flushed (they are published lazily).
+        assertEquals(deadlocksBefore, settledDeadlockCount(), "PostgreSQL must not have detected any deadlock");
     }
 
     /** TEST 6: concurrent deposits and withdrawals: final = opening + successful deposits - successful withdrawals. */

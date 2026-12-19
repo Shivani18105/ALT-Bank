@@ -15,14 +15,12 @@ import com.altbank.exception.InactiveAccountException;
 import com.altbank.exception.InsufficientBalanceException;
 import com.altbank.exception.InvalidTransactionException;
 import com.altbank.exception.TransactionProcessingException;
-import com.altbank.logging.AccountMasker;
+import com.altbank.logging.ExceptionSanitizer;
 import com.altbank.metrics.TransactionMetrics;
 import com.altbank.repository.AccountRepository;
 import com.altbank.repository.AccountRepository.AccountRow;
 import com.altbank.repository.TransactionRepository;
 import com.altbank.repository.TransactionRepository.StoredTransaction;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.stereotype.Service;
@@ -34,8 +32,6 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 
-import static net.logstash.logback.argument.StructuredArguments.kv;
-
 /**
  * The money-moving engine. ONE database transaction per request:
  * claim transaction ID (idempotency) -> validate -> lock accounts (ascending id) -> check -> debit/credit ->
@@ -43,12 +39,20 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
  *
  * Business rejections (no money moved) are recorded and committed in the same transaction.
  * Unexpected errors roll everything back; the failure is then recorded in a second, small transaction.
+ *
+ * Durations: the {@code duration_ms} written to the database (transaction + audit rows) can only cover the work
+ * done up to the final write, because the commit has not happened yet. The duration in the returned result,
+ * the application log and the metrics is end-to-end: it is measured after the commit returned
+ * (including retries) and is the one the performance benchmark uses.
+ *
+ * Logging is delegated to {@link OutcomeLogger}; it never logs raw exception messages (see ExceptionSanitizer).
  */
 @Service
 public class TransactionProcessor {
 
-    private static final Logger log = LoggerFactory.getLogger(TransactionProcessor.class);
     private static final int MAX_ATTEMPTS = 3;
+    static final String EVENT_DUPLICATE_REPLAY = "DUPLICATE_REPLAY";
+    static final String EVENT_DUPLICATE_CONFLICT = "DUPLICATE_CONFLICT";
 
     private final TransactionTemplate tx;
     private final TransactionRepository transactions;
@@ -83,10 +87,17 @@ public class TransactionProcessor {
         }
         try {
             TransactionResult result = runWithRetry(cmd, startNanos);
-            long ms = elapsedMs(startNanos);
+            long ms = elapsedMs(startNanos);                 // measured AFTER the commit returned
+            if (!result.duplicate()) {
+                result = result.withDurationMs(ms);          // end-to-end time incl. commit (a replay keeps the stored one)
+            }
             metrics.record(result, ms);
-            logOutcome(cmd, result, ms);
+            OutcomeLogger.outcome(cmd, result, ms);
             return result;
+        } catch (DuplicateTransactionException e) {
+            recordConflictAudit(cmd);
+            OutcomeLogger.conflict(cmd, elapsedMs(startNanos));
+            throw e;
         } finally {
             MDC.remove("transactionId");
             MDC.remove("operation");
@@ -104,7 +115,8 @@ public class TransactionProcessor {
             } catch (ConcurrencyFailureException e) {
                 // deadlock victim / lock timeout: transaction fully rolled back, safe to retry (bounded)
                 last = e;
-                log.warn("transient database conflict, retrying", kv("attempt", attempt), kv("errorCategory", "DB_CONFLICT"));
+                metrics.recordRetry();
+                OutcomeLogger.retry(attempt);
                 backoff(attempt);
             } catch (RuntimeException e) {
                 last = e;
@@ -141,12 +153,18 @@ public class TransactionProcessor {
             case DEPOSIT -> {
                 AccountRow dest = requireActive(accounts.lockByNumber(cmd.destinationAccount()), cmd);
                 touched.destinationId = dest.id();
-                accounts.credit(dest.id(), amount);
+                hooks.afterLock(cmd);
+                if (accounts.credit(dest.id(), amount) != 1) {
+                    throw new TransactionProcessingException("Credit affected an unexpected number of rows");
+                }
+                hooks.afterCredit(cmd);
             }
             case WITHDRAWAL -> {
                 AccountRow src = requireActive(accounts.lockByNumber(cmd.sourceAccount()), cmd);
                 touched.sourceId = src.id();
+                hooks.afterLock(cmd);
                 debit(src, amount);
+                hooks.afterDebit(cmd);
             }
             case TRANSFER -> transfer(cmd, amount, touched);
         }
@@ -168,6 +186,7 @@ public class TransactionProcessor {
 
         requireActive(Optional.of(src), cmd);
         requireActive(Optional.of(dst), cmd);
+        hooks.afterLock(cmd);                       // no-op in production; deterministic interleaving in tests
         if (src.balance().compareTo(amount) < 0) {
             throw new InsufficientBalanceException();
         }
@@ -176,6 +195,7 @@ public class TransactionProcessor {
         if (accounts.credit(dst.id(), amount) != 1) {
             throw new TransactionProcessingException("Credit affected an unexpected number of rows");
         }
+        hooks.afterCredit(cmd);
     }
 
     private void debit(AccountRow src, BigDecimal amount) {
@@ -201,7 +221,7 @@ public class TransactionProcessor {
 
     private TransactionResult finish(TransactionCommand cmd, long txnRef, TransactionLifecycle lifecycle, Touched touched,
                                      String errorCode, String reason, long startNanos) {
-        long ms = elapsedMs(startNanos);
+        long ms = elapsedMs(startNanos);        // up to the final write; the commit itself is not included yet
         TransactionStatus status = lifecycle.current();
         transactions.finish(txnRef, status, errorCode, reason, touched.sourceId, touched.destinationId, ms);
         transactions.insertAuditTrail(txnRef, lifecycle, cmd, ms);
@@ -222,8 +242,11 @@ public class TransactionProcessor {
                 && sameAmount(stored.amount(), Money.storable(cmd.amount()))
                 && stored.requestedBy().equals(cmd.requestedBy());
         if (!samePayload) {
-            throw new DuplicateTransactionException();
+            throw new DuplicateTransactionException();      // rolled back; audited separately in recordConflictAudit
         }
+        // No financial effect. The attempt itself is still audit-worthy, so it is recorded (append-only row).
+        transactions.insertAuditEvent(stored.id(), EVENT_DUPLICATE_REPLAY, stored.status(),
+                "Idempotent replay: stored outcome returned, no balance change", cmd);
         return stored.toResult().asDuplicate();
     }
 
@@ -234,8 +257,7 @@ public class TransactionProcessor {
     /** The main transaction rolled back. Persist the FAILED outcome (and audit) in a fresh small transaction. */
     private TransactionResult recordTechnicalFailure(TransactionCommand cmd, RuntimeException cause, long startNanos) {
         metrics.recordTechnicalError();
-        log.error("transaction rolled back after technical error", kv("errorCategory", ErrorCode.PROCESSING_ERROR.name()),
-                kv("exception", cause == null ? "unknown" : cause.getClass().getSimpleName()), cause);
+        OutcomeLogger.technicalError(cause);
         try {
             return tx.execute(ts -> {
                 Optional<Long> claimed = transactions.claim(cmd);
@@ -244,7 +266,9 @@ public class TransactionProcessor {
                 }
                 TransactionLifecycle lifecycle = new TransactionLifecycle();
                 lifecycle.moveTo(TransactionStatus.FAILED, TransactionProcessingException.PUBLIC_MESSAGE);
-                String detail = cause == null ? null : truncate(cause.getClass().getSimpleName() + ": " + cause.getMessage(), 500);
+                // Sanitised: class names, SQLSTATE and our own stack frames only; never the exception message,
+                // which can contain row data (balances, account numbers).
+                String detail = cause == null ? null : ExceptionSanitizer.summarize(cause).asDetail();
                 transactions.insertFailure(claimed.get(), ErrorCode.PROCESSING_ERROR.name(), TransactionProcessingException.PUBLIC_MESSAGE, detail);
                 return finish(cmd, claimed.get(), lifecycle, new Touched(), ErrorCode.PROCESSING_ERROR.name(),
                         TransactionProcessingException.PUBLIC_MESSAGE, startNanos);
@@ -252,42 +276,26 @@ public class TransactionProcessor {
         } catch (AltBankException e) {
             throw e;
         } catch (RuntimeException e) {
-            log.error("could not record failed transaction", kv("errorCategory", "AUDIT_WRITE_FAILED"), e);
+            OutcomeLogger.auditWriteFailed(e);
             throw new TransactionProcessingException(TransactionProcessingException.PUBLIC_MESSAGE, e);
         }
     }
 
-    private void logOutcome(TransactionCommand cmd, TransactionResult r, long ms) {
-        Object[] common = {kv("transactionId", cmd.transactionId()), kv("operation", cmd.type().name()),
-                kv("sourceAccount", AccountMasker.mask(cmd.sourceAccount())),
-                kv("destinationAccount", AccountMasker.mask(cmd.destinationAccount())),
-                kv("status", r.status().name()), kv("durationMs", ms), kv("channel", cmd.channel().name()),
-                kv("duplicate", r.duplicate())};
-        if (r.isSuccess()) {
-            log.info("transaction processed", common);
-        } else if (r.errorCode() != null && ErrorCode.PROCESSING_ERROR.name().equals(r.errorCode())) {
-            log.error("transaction failed", append(common, kv("errorCategory", r.errorCode())));
-        } else {
-            log.warn("transaction not successful", append(common, kv("errorCategory", String.valueOf(r.errorCode())),
-                    kv("reason", r.failureReason())));
+    /**
+     * Same transactionId, different request. The main transaction was rolled back by the exception, so the
+     * audit event is written in a small separate transaction. Best effort: a failure here must not hide the 409.
+     */
+    private void recordConflictAudit(TransactionCommand cmd) {
+        try {
+            tx.execute(ts -> {
+                transactions.findByTransactionId(cmd.transactionId()).ifPresent(stored ->
+                        transactions.insertAuditEvent(stored.id(), EVENT_DUPLICATE_CONFLICT, stored.status(),
+                                "Transaction ID re-used with a different request payload", cmd));
+                return null;
+            });
+        } catch (RuntimeException e) {
+            OutcomeLogger.auditEventFailed(e);
         }
-    }
-
-    private static Object[] append(Object[] base, Object extra, Object extra2) {
-        Object[] out = java.util.Arrays.copyOf(base, base.length + 2);
-        out[base.length] = extra;
-        out[base.length + 1] = extra2;
-        return out;
-    }
-
-    private static Object[] append(Object[] base, Object extra) {
-        Object[] out = java.util.Arrays.copyOf(base, base.length + 1);
-        out[base.length] = extra;
-        return out;
-    }
-
-    private static String truncate(String s, int max) {
-        return s.length() <= max ? s : s.substring(0, max);
     }
 
     private static long elapsedMs(long startNanos) {

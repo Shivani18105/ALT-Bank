@@ -1,0 +1,2 @@
+<configuration><appender name="C" class="ch.qos.logback.core.ConsoleAppender"><encoder><pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{20} - %msg%n</pattern></encoder></appender>
+<root level="WARN"><appender-ref ref="C"/></root><logger name="com.altbank.transaction.OutcomeLogger" level="ERROR"/><logger name="com.altbank.performance" level="INFO"/></configuration>

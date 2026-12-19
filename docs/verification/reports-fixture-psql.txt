@@ -1,0 +1,97 @@
+# The five SHIPPED report SQL files executed unmodified (only ? -> $n) on backend/src/test/resources/reports-fixture.sql
+# Expected (hand-computed): R1 A1 5/1530, B1 4/950, A2 3/170 | R2 3 groups, INSUFFICIENT_BALANCE x2 first | R3 7 rows (6 when upper bound is 4 March) | R4 N=3: 3 accounts, N=6
+
+### Report 1: top accounts by transaction volume
+ account_number | customer_number | transaction_count | total_amount 
+----------------+-----------------+-------------------+--------------
+ ALTRPT0001     | CUSTRPT01       |                 5 |    1530.0000
+ ALTRPT0003     | CUSTRPT02       |                 4 |     950.0000
+ ALTRPT0002     | CUSTRPT01       |                 3 |     170.0000
+(3 rows)
+
+
+### Report 2: failed/rejected by reason, March 2026
+  status  |    error_category    |                        failure_reason                        | occurrences | total_requested_amount |       first_seen       |       last_se
+----------+----------------------+--------------------------------------------------------------+-------------+------------------------+------------------------+--------------
+ REJECTED | INSUFFICIENT_BALANCE | Insufficient balance for this transaction.                   |           2 |             14000.0000 | 2026-03-02 13:00:00+00 | 2026-03-02 14
+ FAILED   | PROCESSING_ERROR     | Transaction could not be processed due to an internal error. |           1 |                25.0000 | 2026-03-03 08:00:00+00 | 2026-03-03 08
+ REJECTED | ACCOUNT_NOT_FOUND    | Account not found.                                           |           1 |                10.0000 | 2026-03-02 15:00:00+00 | 2026-03-02 15
+(3 rows)
+
+
+### Report 3: daily amount by type, [1 Mar, 5 Mar)
+    day     |    type    | transaction_count | total_amount |    average_amount    
+------------+------------+-------------------+--------------+----------------------
+ 2026-03-04 | DEPOSIT    |                 1 |      10.0000 |  10.0000000000000000
+ 2026-03-03 | TRANSFER   |                 1 |      20.0000 |  20.0000000000000000
+ 2026-03-02 | DEPOSIT    |                 1 |      50.0000 |  50.0000000000000000
+ 2026-03-02 | TRANSFER   |                 2 |     400.0000 | 200.0000000000000000
+ 2026-03-02 | WITHDRAWAL |                 1 |      50.0000 |  50.0000000000000000
+ 2026-03-01 | DEPOSIT    |                 2 |    1500.0000 | 750.0000000000000000
+ 2026-03-01 | WITHDRAWAL |                 1 |     200.0000 | 200.0000000000000000
+(7 rows)
+
+
+### Report 3: upper bound 4 March is exclusive (RPT-T12 is 04:30 UTC on 4 March)
+    day     |    type    | transaction_count | total_amount |    average_amount    
+------------+------------+-------------------+--------------+----------------------
+ 2026-03-03 | TRANSFER   |                 1 |      20.0000 |  20.0000000000000000
+ 2026-03-02 | DEPOSIT    |                 1 |      50.0000 |  50.0000000000000000
+ 2026-03-02 | TRANSFER   |                 2 |     400.0000 | 200.0000000000000000
+ 2026-03-02 | WITHDRAWAL |                 1 |      50.0000 |  50.0000000000000000
+ 2026-03-01 | DEPOSIT    |                 2 |    1500.0000 | 750.0000000000000000
+ 2026-03-01 | WITHDRAWAL |                 1 |     200.0000 | 200.0000000000000000
+(6 rows)
+
+
+### Report 4: accounts with MORE than 3 transactions
+ account_number | customer_number | transaction_count 
+----------------+-----------------+-------------------
+ ALTRPT0001     | CUSTRPT01       |                 6
+ ALTRPT0003     | CUSTRPT02       |                 5
+ ALTRPT0002     | CUSTRPT01       |                 4
+(3 rows)
+
+
+### Report 4: more than 5
+ account_number | customer_number | transaction_count 
+----------------+-----------------+-------------------
+ ALTRPT0001     | CUSTRPT01       |                 6
+(1 row)
+
+
+### Report 4: more than 6 (none: strictly greater)
+ account_number | customer_number | transaction_count 
+----------------+-----------------+-------------------
+(0 rows)
+
+
+### Report 5: complete history CUSTRPT01 (transfer RPT-T13 between its own accounts listed once)
+ transaction_id |    type    |  status  |  amount   | currency | channel | source_account_no | destination_account_no |    error_category    |                        failure_r
+----------------+------------+----------+-----------+----------+---------+-------------------+------------------------+----------------------+---------------------------------
+ RPT-T12        | DEPOSIT    | SUCCESS  |   10.0000 | INR      | BRANCH  |                   | ALTRPT0001             |                      |                                 
+ RPT-T13        | TRANSFER   | SUCCESS  |   20.0000 | INR      | BRANCH  | ALTRPT0001        | ALTRPT0002             |                      |                                 
+ RPT-T11        | DEPOSIT    | FAILED   |   25.0000 | INR      | BRANCH  |                   | ALTRPT0002             | PROCESSING_ERROR     | Transaction could not be process
+ RPT-T08        | WITHDRAWAL | REJECTED | 5000.0000 | INR      | BRANCH  | ALTRPT0001        |                        | INSUFFICIENT_BALANCE | Insufficient balance for this tr
+ RPT-T06        | DEPOSIT    | SUCCESS  |   50.0000 | INR      | BRANCH  |                   | ALTRPT0002             |                      |                                 
+ RPT-T05        | TRANSFER   | SUCCESS  |  100.0000 | INR      | BRANCH  | ALTRPT0003        | ALTRPT0002             |                      |                                 
+ RPT-T04        | TRANSFER   | SUCCESS  |  300.0000 | INR      | BRANCH  | ALTRPT0001        | ALTRPT0003             |                      |                                 
+ RPT-T03        | WITHDRAWAL | SUCCESS  |  200.0000 | INR      | BRANCH  | ALTRPT0001        |                        |                      |                                 
+ RPT-T01        | DEPOSIT    | SUCCESS  | 1000.0000 | INR      | BRANCH  |                   | ALTRPT0001             |                      |                                 
+(9 rows)
+
+
+### Report 5: paging limit 3 offset 3
+ transaction_id |    type    |  status  |  amount   | currency | channel | source_account_no | destination_account_no |    error_category    |               failure_reason    
+----------------+------------+----------+-----------+----------+---------+-------------------+------------------------+----------------------+---------------------------------
+ RPT-T08        | WITHDRAWAL | REJECTED | 5000.0000 | INR      | BRANCH  | ALTRPT0001        |                        | INSUFFICIENT_BALANCE | Insufficient balance for this tr
+ RPT-T06        | DEPOSIT    | SUCCESS  |   50.0000 | INR      | BRANCH  |                   | ALTRPT0002             |                      |                                 
+ RPT-T05        | TRANSFER   | SUCCESS  |  100.0000 | INR      | BRANCH  | ALTRPT0003        | ALTRPT0002             |                      |                                 
+(3 rows)
+
+
+### Report 5: customer without transactions
+ transaction_id | type | status | amount | currency | channel | source_account_no | destination_account_no | error_category | failure_reason | created_at | processed_at | dura
+----------------+------+--------+--------+----------+---------+-------------------+------------------------+----------------+----------------+------------+--------------+-----
+(0 rows)
+

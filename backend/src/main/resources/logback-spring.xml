@@ -42,6 +42,9 @@
       <appender-ref ref="CONSOLE_TEXT"/>
     </root>
     <logger name="com.altbank.performance" level="INFO"/>
+    <!-- Expected business rejections (about 10% of the workload) are logged at WARN by OutcomeLogger; keep thousands of
+         synchronous console writes out of the measured section. Technical errors (ERROR) are still logged. -->
+    <logger name="com.altbank.transaction.OutcomeLogger" level="ERROR"/>
   </springProfile>
 
   <springProfile name="!dev &amp; !perf">

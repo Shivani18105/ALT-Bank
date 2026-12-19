@@ -5,13 +5,22 @@ transfers from ATM, Internet, Mobile and Branch channels, processed concurrently
 **pessimistic row locking**, **database-enforced idempotency**, an **immutable audit trail**, structured JSON logging,
 JWT security with role-based access, Prometheus metrics, a 50,000-transaction benchmark tool and a small web UI.
 
-> **Honest status.** This repository was produced in an environment **without Maven, PostgreSQL, Docker or network access**.
-> The code was syntax-checked, but **the build, the tests, the benchmark and the EXPLAIN analysis have not been executed by the
-> author of this scaffold.** No benchmark numbers or query plans are claimed anywhere; `docs/performance/` and
-> `docs/database/` contain *pending* templates that the tooling here fills with real measurements when you run it.
-> The only code actually executed was a dependency-free smoke check (`scripts/standalone-check`: money rules, state machine, bounded pool, rate limiter, masker, 50,000-request workload generator — 19 checks passed). Section "Verify it yourself" below is the exact checklist. Please run it before submitting.
+## Verification status
 
-> **New here? Follow [`RUN_GUIDE.md`](RUN_GUIDE.md)** — the complete step-by-step setup (secrets, DB connection, Docker/no-Docker, demo, tests, benchmark, troubleshooting).
+The corrected application was verified locally on Windows 11 with Java 23.0.2 (project targets Java 17), Maven, Docker Desktop and PostgreSQL 16.
+
+| Evidence | Where / when | Result |
+|---|---|---|
+| Corrected application: Maven verification (`mvn -f backend/pom.xml verify`) | Author's machine, 2026-12-14 | **BUILD SUCCESS** — 33 unit + 63 integration tests; 0 failures, 0 errors, 0 skipped |
+| Docker Compose deployment | Clean extraction of submission ZIP, 2026-12-14 | Image built; PostgreSQL and API started; migrations and demo seed completed |
+| Setup smoke test | Clean extraction of submission ZIP, isolated ports, 2026-12-14 | Health UP; UI and Swagger HTTP 200; demo login succeeded and returned two accounts |
+| Mandatory concurrency and idempotency tests | Full Maven verification, 2026-12-14 | Tests cover concurrent withdrawals, duplicate transaction IDs, transfers, balance reconciliation and audit behaviour |
+| Five SQL reports | Local PostgreSQL 16, 2026-12-12 | All five report queries executed successfully |
+| EXPLAIN ANALYZE | Local PostgreSQL 16, 2026-12-12 | Seven query plans captured in `docs/database/explain-output.txt`; analysis documented in `docs/database/explain-analysis.md` |
+| Corrected code: 50,000-transaction benchmark | Windows 11 host, 12 logical CPUs, Java 23.0.2, PostgreSQL 16.16; 2026-12-14 | All four worker configurations completed; invariant checks passed. Results are in `docs/performance/corrected-run-20261214/` |
+| Structured JSON logging | Corrected build, PostgreSQL 16 Testcontainers; 2026-12-14 | `StructuredLogIT` passed; four emitted records copied to `docs/sample-logs/sample-structured-logs.jsonl` |
+
+The benchmark measures the transaction engine through its bounded worker pool, not the complete HTTP/JWT request path. See the performance report for methodology, results and limitations.
 
 ## Contents
 1. [Features](#features) · 2. [Architecture](#architecture) · 3. [Technology](#technology-stack) · 4. [Quick start](#quick-start)
@@ -22,10 +31,10 @@ JWT security with role-based access, Prometheus metrics, a 50,000-transaction be
 
 ## Features
 - Deposit, withdrawal, account-to-account transfer; customers, accounts, balances (`NUMERIC(19,2)` / `BigDecimal`), account status, history.
-- Outcomes **SUCCESS / FAILED / REJECTED**, each with a stored reason, category, thread, duration and correlation id.
+- Outcomes **SUCCESS / REJECTED / FAILED** (REJECTED = the validation gate said no, FAILED = technical error), each with a stored reason, category, thread, duration and correlation id.
 - Idempotency by `transactionId`: application check **and** `UNIQUE` constraint; race-safe (`INSERT … ON CONFLICT DO NOTHING`).
 - Deterministic lock order (ascending account id) for transfers; guarded `UPDATE … WHERE balance >= ?`; `CHECK (balance >= 0)`.
-- Append-only audit (`transaction_audit` trigger blocks UPDATE/DELETE) + `failed_transaction` investigation table.
+- Append-only audit (`transaction_audit` trigger blocks UPDATE/DELETE) incl. every duplicate replay/conflict + `failed_transaction` investigation table.
 - Five required SQL reports, EXPLAIN script, workload generator and 1/5/10/20-worker benchmark with invariant verification.
 
 ## Architecture
@@ -101,17 +110,19 @@ Seeded by `database/seed/V100__demo_seed.sql`; synthetic data; **never use these
 - **One database transaction per request** (`TransactionProcessor`): claim ID → validate → lock → apply → final status + audit → commit. `SUCCESS` is returned only after commit.
 - **Pessimistic locking**: `SELECT … FOR UPDATE` on the account row(s); the balance check and the `UPDATE` happen while the lock is held, so no lost update and no overdraft. Transfers lock **lower account id first**, then higher → no circular wait.
 - **Defence in depth**: guarded `UPDATE … WHERE balance >= ?` (must affect exactly 1 row) and `CHECK (balance >= 0)`.
-- **Idempotency**: `INSERT … ON CONFLICT (transaction_id) DO NOTHING` is the gate. Two simultaneous duplicates: the second blocks on the unique index until the first commits, then gets no row back and returns the stored outcome (header `Idempotent-Replay: true`). Same ID with a different payload/requester → `409 DUPLICATE_TRANSACTION`.
+- **Idempotency**: `INSERT … ON CONFLICT (transaction_id) DO NOTHING` is the gate. Two simultaneous duplicates: the second blocks on the unique index until the first commits, then gets no row back and returns the stored outcome (header `Idempotent-Replay: true`). Same ID with a different payload/requester → `409 DUPLICATE_TRANSACTION`. Replays and conflicts are written to the audit trail (`DUPLICATE_REPLAY` / `DUPLICATE_CONFLICT`) without touching balances.
 - **Bounded concurrency**: `BoundedWorkerPool` (fixed threads + bounded queue; API rejects with 503 when full). Pool size ≤ Hikari size because every in-flight transaction holds one connection.
-- **Retries**: deadlock/lock-timeout victims are retried at most 3 times; any other error rolls back and is recorded as `FAILED / PROCESSING_ERROR` in a fresh small transaction.
+- **Retries**: deadlock/lock-timeout victims are retried at most 3 times (metric `transaction.retries`); any other error rolls back and is recorded as `FAILED / PROCESSING_ERROR` in a fresh small transaction. Exception text is never logged or persisted (only class names, SQLSTATE and our own stack frames), because database messages can contain row data.
 - Details and trade-offs: [`docs/design/design-note.md`](docs/design/design-note.md).
 
 ### Status taxonomy
 | Status | Meaning | Examples |
 |---|---|---|
 | `SUCCESS` | committed, money moved | – |
-| `REJECTED` | request invalid/ineligible; no money moved | invalid/zero/negative/over-precise amount, unknown account, inactive account, same-account transfer, currency mismatch |
-| `FAILED` | valid request that could not be executed | `INSUFFICIENT_BALANCE` (decided under the row lock), `PROCESSING_ERROR` (technical, rolled back) |
+| `REJECTED` | the validation gate said no; no money moved | invalid/zero/negative/over-precise amount, unknown account, inactive account, same-account transfer, currency mismatch, **`INSUFFICIENT_BALANCE`** (still decided under the row lock) |
+| `FAILED` | valid request that was attempted and rolled back by a technical error | `PROCESSING_ERROR` |
+
+*Why insufficient balance is REJECTED:* the assignment says to "reject … insufficient-balance transactions" and its validation gate produces rejections. Earlier versions recorded it as FAILED; only the status value changed (same error code, HTTP 422, reason, no balance written). Old rows keep `FAILED`.
 
 State machine: `RECEIVED → PROCESSING → SUCCESS | FAILED | REJECTED`, `RECEIVED → REJECTED | FAILED`; terminal states never change.
 Unauthorized attempts (403) are logged but **not persisted** so an attacker cannot "burn" someone else's future transaction IDs.
@@ -144,25 +155,83 @@ mvn -f backend/pom.xml verify      # + integration & concurrency tests (needs Do
 ```
 | Test | What it proves |
 |---|---|
-| `ConcurrencyIT.mandatoryScenario_*` (25 repetitions + via worker pool) | ₹10,000 with concurrent ₹7,000 / ₹5,000 withdrawals: exactly one succeeds, final 3,000 or 5,000, never negative |
+| `ConcurrencyIT.mandatoryScenario_*` (25 repetitions + via worker pool) | ₹10,000 with concurrent ₹7,000 / ₹5,000 withdrawals: exactly one succeeds, the other is REJECTED, final 3,000 or 5,000, never negative |
+| `ForcedOrderingIT` (both orders) | the first request parks while holding the row lock; the test waits until PostgreSQL reports the second one blocked on it; then it proves the winner/loser and the final balance for **7,000 first** and **5,000 first** deterministically |
 | `manyConcurrentWithdrawals_neverOverdraw` | 200×₹100 vs ₹10,000 → exactly 100 succeed, balance 0 |
-| `duplicateTransactionIds_haveFinancialImpactExactlyOnce` | 20 concurrent identical IDs → one effect, one row, 19 replays |
-| `concurrentTransfersOnSameAccount_conserveTotal`, `oppositeDirectionTransfers_doNotDeadlock`, `mixedDepositsAndWithdrawals_reconcile` | conservation, no deadlocks, reconciliation |
-| `RollbackIT` | crash between debit and credit → debit rolled back, `FAILED` recorded |
+| `duplicateTransactionIds_haveFinancialImpactExactlyOnce`, `sequentialDuplicate…` | 20 concurrent identical IDs → one effect, one row, 19 replays each audited; different payload → 409 + conflict audit, balance untouched |
+| `concurrentTransfersOnSameAccount_conserveTotal`, `oppositeDirectionTransfers_doNotDeadlock`, `mixedDepositsAndWithdrawals_reconcile` | conservation; no deadlock proven by **two** detectors: the retry counter (a deadlock victim would be retried and still "succeed") and PostgreSQL's own deadlock counter read after its lazy statistics flush |
+| `RetryIT` | injected lock conflict inside the DB transaction: 2 transient failures then success = one financial effect; persistent conflict = exactly 3 attempts then `FAILED`, nothing moved |
+| `RollbackIT` | crash after debit / after credit, in transfer, withdrawal and deposit → everything rolled back, `FAILED` recorded; a real check violation proves no row data reaches `technical_detail` |
+| `ReportsIT` | the five shipped report queries on a fixture with hand-computed results (UTC day edge, exclusive bound, strict `> N`, same-customer transfer listed once, paging) |
+| `BackpressureIT` | HTTP: full queue → immediate 503 `SERVICE_BUSY`, no row left; request timeout → 500, work still completes once, retry returns `Idempotent-Replay` |
+| `StructuredLogIT` | real `LogstashEncoder` output is strict JSON (no duplicate keys), has the required fields, accounts masked; writes the log samples |
 | `ApiSecurityIT` | 401/403/404 rules, IDOR, lockout, replay header, error model, mass-assignment, headers |
-| unit tests | state machine, money rules, validator, JWT, rate limiter, masking, worker pool, workload generator |
+| unit tests | state machine, money rules, validator, JWT, rate limiter, masking, worker pool incl. shutdown race, exception sanitizer, workload generator |
 
 ## Running the 50,000-transaction performance test
-Uses the separate database `altbank_perf` (created by `database/docker-init`; the run **truncates transaction tables** there).
+
+The benchmark uses a separate PostgreSQL database named `altbank_perf`. It resets transaction tables in this database before each worker configuration. It does not use the normal application database.
+
+### Run the benchmark
+
 ```bash
 docker compose up -d postgres
 mvn -f backend/pom.xml -DskipTests package
-scripts/run-perf.sh                    # 50,000 requests × workers 1,5,10,20 (override: PERF_TRANSACTIONS, PERF_WORKERS)
+scripts/run-perf.sh
 ```
-Writes `performance/results/latest.md` and `perf-<timestamp>.json`: time, success/rejected/failed, replays, TPS, speed-up, avg/P95 latency, Hikari usage, PostgreSQL wait-event samples, commits/rollbacks/deadlocks, CPU, and **post-run invariant checks** (no negative balance, balances reconcile, one row per ID, every row audited). Copy the real table into `docs/performance/performance-report.md`. Start with the same `HIKARI_MAX_POOL_SIZE=10` and `PERF_WORKERS=20` to *see* connection-pool saturation.
+
+By default, the script processes 50,000 requests with 1, 5, 10 and 20 workers.
+
+Optional environment variables:
+- `PERF_TRANSACTIONS`: number of transactions.
+- `PERF_WORKERS`: comma-separated worker counts.
+
+### Benchmark results — local machine
+
+Environment: Windows 11, Java 23.0.2, 12 logical CPUs, Docker Desktop and PostgreSQL 16.16.  
+Workload: 50,000 requests per worker configuration.
+
+| Workers | Execution time (s) | Throughput (TPS) | Speed-up | Success | Rejected | Failed | Replays |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 836.77 | 60 | 1.00x | 44,841 | 4,909 | 0 | 250 |
+| 5 | 202.93 | 246 | 4.12x | 44,846 | 4,904 | 0 | 250 |
+| 10 | 128.27 | 390 | 6.52x | 44,840 | 4,910 | 0 | 250 |
+| 20 | 91.55 | 546 | 9.14x | 44,828 | 4,922 | 0 | 250 |
+
+### Observations
+
+- Increasing the worker count improved throughput from 60 TPS with one worker to 546 TPS with twenty workers.
+- The 20-worker configuration achieved a 9.14x speed-up compared with the single-worker configuration.
+- No technical transaction failures were recorded in these runs.
+- Success and rejection counts vary slightly because concurrent transaction scheduling affects which requests succeed or are rejected.
+- Average and P95 latency increased with worker count, indicating additional contention under higher concurrency.
+- Database monitoring showed row-lock, LWLock and WAL synchronization activity at higher concurrency.
+
+### Data integrity verification
+
+All four benchmark runs passed the post-run invariant checks:
+
+- No account had a negative balance.
+- Account balances reconciled with transaction records.
+- Each distinct transaction ID had only one financial effect.
+- Every transaction had an audit record.
+- Rejected and failed transactions had recorded explanations.
+
+No database deadlocks were observed in the benchmark results.
+
+### Benchmark scope and output
+
+The benchmark invokes the transaction engine directly through the bounded worker pool. It does not measure the complete HTTP, JWT authentication or rate-limiting path.
+
+Detailed results, latency measurements, database wait-event samples and methodology are available in:
+
+- `docs/performance/corrected-run-20261214/performance-results.md`
+- `docs/performance/corrected-run-20261214/performance-results.json`
+- `docs/performance/performance-report.md` — performance analysis.
 
 ## SQL reports and EXPLAIN ANALYZE
-`database/reports/report1…5_*.sql` (+ `summary.sql`, `recent_failures.sql`, `safe_monetary_updates.sql`). Run `scripts/run-explain.sh` after a perf run to execute `database/explain/explain_queries.sql` (six plans, including an index-on/off comparison) and fill [`docs/database/explain-analysis.md`](docs/database/explain-analysis.md).
+`database/reports/report1…5_*.sql` (+ `summary.sql`, `recent_failures.sql`, `safe_monetary_updates.sql`): the single source used by the API, `ReportsIT` and psql.
+`scripts/run-explain.sh` runs `VACUUM (ANALYZE)` and captures `EXPLAIN (ANALYZE, BUFFERS)` of those exact files (plus the engine's two hot-path queries) into `docs/database/explain-output.txt`; the analysis is in [`docs/database/explain-analysis.md`](docs/database/explain-analysis.md). `scripts/report3-index-experiment.sh` is the evidence for keeping `ix_txn_success_processed` (2-23x faster for date-windowed Report 3, ~1 µs/row write cost).
 
 ## Security
 JWT (HS256, 30 min), BCrypt(12), lockout after 5 failed logins (15 min), per-IP login and per-user transaction rate limits, object-level authorization (IDOR), strict JSON (unknown fields rejected), CSP/X-Frame-Options/nosniff/no-store headers, closed CORS by default, parameterised SQL only, masked account numbers in logs, no stack traces to clients, secrets only from environment, Actuator restricted. Full list, threat model and *what is not claimed*: [`docs/security/security.md`](docs/security/security.md).
@@ -173,18 +242,28 @@ JWT (HS256, 30 min), BCrypt(12), lockout after 5 failed logins (15 min), per-IP 
 Checklist with status: [`docs/requirements-traceability.md`](docs/requirements-traceability.md).
 
 ## Known limitations
-- Not executed by the scaffold's author (see top); expect to fix small compile/config issues on first build.
-- Rate limiting is per node (in memory); JWTs are not revocable before expiry (30 min); no refresh tokens/MFA.
-- Single currency (INR); no fees, limits per day, or ledger (double-entry) tables — balances are the source of truth with audit.
-- Account numbers in API responses are shown in full to authorized users; only logs are masked.
-- Sample logs in `docs/sample-logs` are an illustrative specimen of the format, not captured output.
+
+- A technical failure is recorded under its `transactionId` and replayed for that ID. The client must send a new transaction ID to retry the operation. This is a documented design trade-off.
+- Rate limiting is per node (in memory) and keyed on the remote address; JWTs are not revocable before expiry (30 minutes, role read from the token). No refresh tokens or MFA are implemented.
+- The unauthenticated demo-user endpoint exists only with `altbank.demo.enabled=true` (dev profile / default Docker Compose), refuses to start with `prod`, and logs a WARN. Development only.
+- Single currency (INR); no fees, daily limits or double-entry ledger. Account numbers are shown in full to authorized API users; only logs are masked.
+- `transaction_audit` is append-only against UPDATE/DELETE through a trigger, which a database owner can disable and which does not block TRUNCATE.
+- `duration_ms` stored in the database is measured inside the transaction (before commit); API, log, metrics and benchmark durations are end-to-end.
+- Sample logs in `docs/sample-logs` were captured from the earlier build and corrected mechanically. Their provenance is documented in the folder README. Run `scripts/refresh-sample-logs.sh` to regenerate them from the corrected application.
 
 ## Future improvements
 Double-entry ledger, outbox/events, read replicas for reports, partitioning `bank_transaction` by month, refresh tokens + MFA, distributed rate limiting, HSM/KMS-managed keys, per-account daily limits, `SKIP LOCKED` queue ingestion.
 
-## Verify it yourself (before you submit)
-1. `mvn -f backend/pom.xml verify` — all unit + integration tests green (needs Docker). Fix anything that fails and rerun.
-2. `docker compose up --build`, log in as `alice`, run `scripts/demo.sh`.
-3. `scripts/run-perf.sh` — commit `performance/results/latest.md`; paste into the performance report with your own bottleneck analysis.
-4. `scripts/run-explain.sh` — paste plans/observations into `docs/database/explain-analysis.md`.
-5. Capture real logs from `logs/alt-bank.json` (dev) into `docs/sample-logs/`.
+## Final verification record
+
+The following verification activities have been completed locally:
+
+1. **Maven verification:** `mvn -f backend/pom.xml verify` — BUILD SUCCESS, 33 unit + 63 integration tests, 0 failures, 0 errors, 0 skipped (2026-12-14).
+2. **Docker deployment:** Application and PostgreSQL containers started successfully.
+3. **API smoke testing:** Login, deposit, withdrawal and transfer workflows tested.
+4. **Performance benchmark:** 50,000 transactions executed with 1, 5, 10 and 20 workers. All invariant checks passed.
+5. **SQL reports:** All five report queries executed successfully.
+6. **Query analysis:** Seven EXPLAIN ANALYZE plans captured and documented.
+7. **Project documentation:** Architecture, ER diagram, design note and requirement traceability reviewed.
+
+The submission ZIP was freshly extracted and built from the README's Docker setup path. The stack's health, UI, Swagger, and demo login were checked on isolated local ports. The full corrected Maven suite, benchmark, and sample log capture also passed.

@@ -1,1 +1,0 @@
-Tests use application-test.yml from src/main/resources and a Testcontainers PostgreSQL (see AbstractPostgresIT).

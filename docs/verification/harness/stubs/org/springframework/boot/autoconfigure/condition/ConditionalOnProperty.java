@@ -1,0 +1,1 @@
+package org.springframework.boot.autoconfigure.condition; import java.lang.annotation.*; @Retention(RetentionPolicy.RUNTIME) public @interface ConditionalOnProperty { String name() default ""; String havingValue() default ""; }

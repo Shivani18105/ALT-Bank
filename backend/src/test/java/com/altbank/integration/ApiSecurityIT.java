@@ -137,7 +137,7 @@ class ApiSecurityIT extends AbstractPostgresIT {
         JsonNode err = mapper.readTree(r.getResponse().getContentAsString());
         assertEquals("INSUFFICIENT_BALANCE", err.get("code").asText());
         assertEquals("APIWD00001", err.get("transactionId").asText());
-        assertEquals("FAILED", err.get("transactionStatus").asText());
+        assertEquals("REJECTED", err.get("transactionStatus").asText());
         assertNotNull(err.get("correlationId"));
         assertFalse(r.getResponse().getContentAsString().contains("Exception"));
     }

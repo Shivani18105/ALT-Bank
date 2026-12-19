@@ -1,0 +1,188 @@
+?
+?? JUnit Jupiter ?
+   ?? BoundedWorkerPoolShutdownTest ?
+      ?? submitAfterShutdown_isRefused() ? Expected com.altbank.exception.ServiceBusyException to be thrown, but nothing was thrown.
+      ?? rejectPolicy_refusesWhenQueueFull_withoutBlocking() ?
+      ?? shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer() ?
+         ?? repetition 1 of 10 15219 ms ? a producer is stuck after shutdown ==> expected: <false> but was: <true>
+         ?? repetition 2 of 10 15224 ms ? a producer is stuck after shutdown ==> expected: <false> but was: <true>
+         ?? repetition 3 of 10 15205 ms ? a producer is stuck after shutdown ==> expected: <false> but was: <true>
+         ?? repetition 4 of 10 15209 ms ? a producer is stuck after shutdown ==> expected: <false> but was: <true>
+         ?? repetition 5 of 10 15212 ms ? a producer is stuck after shutdown ==> expected: <false> but was: <true>
+         ?? repetition 6 of 10 15205 ms ? a producer is stuck after shutdown ==> expected: <false> but was: <true>
+         ?? repetition 7 of 10 15206 ms ? a producer is stuck after shutdown ==> expected: <false> but was: <true>
+         ?? repetition 8 of 10 15207 ms ? a producer is stuck after shutdown ==> expected: <false> but was: <true>
+         ?? repetition 9 of 10 15215 ms ? a producer is stuck after shutdown ==> expected: <false> but was: <true>
+         ?? repetition 10 of 10 15206 ms ? a producer is stuck after shutdown ==> expected: <false> but was: <true>
+
+Failures (11):
+  JUnit Jupiter:BoundedWorkerPoolShutdownTest:submitAfterShutdown_isRefused()
+    MethodSource [className = 'com.altbank.unit.BoundedWorkerPoolShutdownTest', methodName = 'submitAfterShutdown_isRefused', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: Expected com.altbank.exception.ServiceBusyException to be thrown, but nothing was thrown.
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:152)
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:73)
+       org.junit.jupiter.api.AssertThrows.assertThrows(AssertThrows.java:35)
+       org.junit.jupiter.api.Assertions.assertThrows(Assertions.java:3115)
+       com.altbank.unit.BoundedWorkerPoolShutdownTest.submitAfterShutdown_isRefused(BoundedWorkerPoolShutdownTest.java:71)
+       java.base/java.lang.reflect.Method.invoke(Method.java:580)
+       java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+       java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+  JUnit Jupiter:BoundedWorkerPoolShutdownTest:shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer():repetition 1 of 10
+    MethodSource [className = 'com.altbank.unit.BoundedWorkerPoolShutdownTest', methodName = 'shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: a producer is stuck after shutdown ==> expected: <false> but was: <true>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertFalse.failNotFalse(AssertFalse.java:63)
+       org.junit.jupiter.api.AssertFalse.assertFalse(AssertFalse.java:36)
+       org.junit.jupiter.api.Assertions.assertFalse(Assertions.java:239)
+       com.altbank.unit.BoundedWorkerPoolShutdownTest.shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer(BoundedWorkerPoolShutdownTest.java:59)
+       java.base/java.lang.reflect.Method.invoke(Method.java:580)
+       java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:184)
+       java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:197)
+       java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:179)
+       [...]
+  JUnit Jupiter:BoundedWorkerPoolShutdownTest:shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer():repetition 2 of 10
+    MethodSource [className = 'com.altbank.unit.BoundedWorkerPoolShutdownTest', methodName = 'shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: a producer is stuck after shutdown ==> expected: <false> but was: <true>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertFalse.failNotFalse(AssertFalse.java:63)
+       org.junit.jupiter.api.AssertFalse.assertFalse(AssertFalse.java:36)
+       org.junit.jupiter.api.Assertions.assertFalse(Assertions.java:239)
+       com.altbank.unit.BoundedWorkerPoolShutdownTest.shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer(BoundedWorkerPoolShutdownTest.java:59)
+       java.base/java.lang.reflect.Method.invoke(Method.java:580)
+       java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:184)
+       java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:197)
+       java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:179)
+       [...]
+  JUnit Jupiter:BoundedWorkerPoolShutdownTest:shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer():repetition 3 of 10
+    MethodSource [className = 'com.altbank.unit.BoundedWorkerPoolShutdownTest', methodName = 'shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: a producer is stuck after shutdown ==> expected: <false> but was: <true>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertFalse.failNotFalse(AssertFalse.java:63)
+       org.junit.jupiter.api.AssertFalse.assertFalse(AssertFalse.java:36)
+       org.junit.jupiter.api.Assertions.assertFalse(Assertions.java:239)
+       com.altbank.unit.BoundedWorkerPoolShutdownTest.shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer(BoundedWorkerPoolShutdownTest.java:59)
+       java.base/java.lang.reflect.Method.invoke(Method.java:580)
+       java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:184)
+       java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:197)
+       java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:179)
+       [...]
+  JUnit Jupiter:BoundedWorkerPoolShutdownTest:shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer():repetition 4 of 10
+    MethodSource [className = 'com.altbank.unit.BoundedWorkerPoolShutdownTest', methodName = 'shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: a producer is stuck after shutdown ==> expected: <false> but was: <true>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertFalse.failNotFalse(AssertFalse.java:63)
+       org.junit.jupiter.api.AssertFalse.assertFalse(AssertFalse.java:36)
+       org.junit.jupiter.api.Assertions.assertFalse(Assertions.java:239)
+       com.altbank.unit.BoundedWorkerPoolShutdownTest.shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer(BoundedWorkerPoolShutdownTest.java:59)
+       java.base/java.lang.reflect.Method.invoke(Method.java:580)
+       java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:184)
+       java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:197)
+       java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:179)
+       [...]
+  JUnit Jupiter:BoundedWorkerPoolShutdownTest:shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer():repetition 5 of 10
+    MethodSource [className = 'com.altbank.unit.BoundedWorkerPoolShutdownTest', methodName = 'shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: a producer is stuck after shutdown ==> expected: <false> but was: <true>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertFalse.failNotFalse(AssertFalse.java:63)
+       org.junit.jupiter.api.AssertFalse.assertFalse(AssertFalse.java:36)
+       org.junit.jupiter.api.Assertions.assertFalse(Assertions.java:239)
+       com.altbank.unit.BoundedWorkerPoolShutdownTest.shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer(BoundedWorkerPoolShutdownTest.java:59)
+       java.base/java.lang.reflect.Method.invoke(Method.java:580)
+       java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:184)
+       java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:197)
+       java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:179)
+       [...]
+  JUnit Jupiter:BoundedWorkerPoolShutdownTest:shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer():repetition 6 of 10
+    MethodSource [className = 'com.altbank.unit.BoundedWorkerPoolShutdownTest', methodName = 'shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: a producer is stuck after shutdown ==> expected: <false> but was: <true>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertFalse.failNotFalse(AssertFalse.java:63)
+       org.junit.jupiter.api.AssertFalse.assertFalse(AssertFalse.java:36)
+       org.junit.jupiter.api.Assertions.assertFalse(Assertions.java:239)
+       com.altbank.unit.BoundedWorkerPoolShutdownTest.shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer(BoundedWorkerPoolShutdownTest.java:59)
+       java.base/java.lang.reflect.Method.invoke(Method.java:580)
+       java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:184)
+       java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:197)
+       java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:179)
+       [...]
+  JUnit Jupiter:BoundedWorkerPoolShutdownTest:shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer():repetition 7 of 10
+    MethodSource [className = 'com.altbank.unit.BoundedWorkerPoolShutdownTest', methodName = 'shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: a producer is stuck after shutdown ==> expected: <false> but was: <true>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertFalse.failNotFalse(AssertFalse.java:63)
+       org.junit.jupiter.api.AssertFalse.assertFalse(AssertFalse.java:36)
+       org.junit.jupiter.api.Assertions.assertFalse(Assertions.java:239)
+       com.altbank.unit.BoundedWorkerPoolShutdownTest.shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer(BoundedWorkerPoolShutdownTest.java:59)
+       java.base/java.lang.reflect.Method.invoke(Method.java:580)
+       java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:184)
+       java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:197)
+       java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:179)
+       [...]
+  JUnit Jupiter:BoundedWorkerPoolShutdownTest:shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer():repetition 8 of 10
+    MethodSource [className = 'com.altbank.unit.BoundedWorkerPoolShutdownTest', methodName = 'shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: a producer is stuck after shutdown ==> expected: <false> but was: <true>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertFalse.failNotFalse(AssertFalse.java:63)
+       org.junit.jupiter.api.AssertFalse.assertFalse(AssertFalse.java:36)
+       org.junit.jupiter.api.Assertions.assertFalse(Assertions.java:239)
+       com.altbank.unit.BoundedWorkerPoolShutdownTest.shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer(BoundedWorkerPoolShutdownTest.java:59)
+       java.base/java.lang.reflect.Method.invoke(Method.java:580)
+       java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:184)
+       java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:197)
+       java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:179)
+       [...]
+  JUnit Jupiter:BoundedWorkerPoolShutdownTest:shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer():repetition 9 of 10
+    MethodSource [className = 'com.altbank.unit.BoundedWorkerPoolShutdownTest', methodName = 'shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: a producer is stuck after shutdown ==> expected: <false> but was: <true>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertFalse.failNotFalse(AssertFalse.java:63)
+       org.junit.jupiter.api.AssertFalse.assertFalse(AssertFalse.java:36)
+       org.junit.jupiter.api.Assertions.assertFalse(Assertions.java:239)
+       com.altbank.unit.BoundedWorkerPoolShutdownTest.shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer(BoundedWorkerPoolShutdownTest.java:59)
+       java.base/java.lang.reflect.Method.invoke(Method.java:580)
+       java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:184)
+       java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:197)
+       java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:179)
+       [...]
+  JUnit Jupiter:BoundedWorkerPoolShutdownTest:shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer():repetition 10 of 10
+    MethodSource [className = 'com.altbank.unit.BoundedWorkerPoolShutdownTest', methodName = 'shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: a producer is stuck after shutdown ==> expected: <false> but was: <true>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertFalse.failNotFalse(AssertFalse.java:63)
+       org.junit.jupiter.api.AssertFalse.assertFalse(AssertFalse.java:36)
+       org.junit.jupiter.api.Assertions.assertFalse(Assertions.java:239)
+       com.altbank.unit.BoundedWorkerPoolShutdownTest.shutdownWhileProducersAreBlocked_neverLeavesAHangingFutureOrProducer(BoundedWorkerPoolShutdownTest.java:59)
+       java.base/java.lang.reflect.Method.invoke(Method.java:580)
+       java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:184)
+       java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:197)
+       java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:179)
+       [...]
+
+Test run finished after 152324 ms
+[         3 containers found      ]
+[         0 containers skipped    ]
+[         3 containers started    ]
+[         0 containers aborted    ]
+[         3 containers successful ]
+[         0 containers failed     ]
+[        12 tests found           ]
+[         0 tests skipped         ]
+[        12 tests started         ]
+[         0 tests aborted         ]
+[         1 tests successful      ]
+[        11 tests failed          ]
+
+
+WARNING: Delegated to the 'execute' command.
+         This behaviour has been deprecated and will be removed in a future release.
+         Please use the 'execute' command directly.

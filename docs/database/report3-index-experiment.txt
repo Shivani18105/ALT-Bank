@@ -1,0 +1,16 @@
+# Report 3 index experiment  2026-12-11T05:27Z
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+data: 44834 successful rows, 2026-09-12 .. 2026-12-11
+last 1 day     index present  best of 3:    0.284 ms | Index Only Scan using ix_txn_success_processed on bank_transaction t | Buffers: shared hit=10
+last 1 day     index dropped  best of 3:    6.626 ms | Seq Scan on bank_transaction t | Buffers: shared hit=3299
+last 7 days    index present  best of 3:    1.960 ms | Index Only Scan using ix_txn_success_processed on bank_transaction t | Buffers: shared hit=58
+last 7 days    index dropped  best of 3:    8.482 ms | Seq Scan on bank_transaction t | Buffers: shared hit=3299
+last 30 days   index present  best of 3:    8.626 ms | Index Only Scan using ix_txn_success_processed on bank_transaction t | Buffers: shared hit=231
+last 30 days   index dropped  best of 3:   15.798 ms | Seq Scan on bank_transaction t | Buffers: shared hit=3299
+last all 90 days index present  best of 3:   33.395 ms | Seq Scan on bank_transaction t | Buffers: shared hit=3299
+last all 90 days index dropped  best of 3:   28.545 ms | Seq Scan on bank_transaction t | Buffers: shared hit=3299
+# write cost: INSERT of every row of bank_transaction into a copy table, best of 5
+NOTICE:  table "bt_copy" does not exist, skipping
+index present: 335.676 ms
+index dropped: 285.254 ms
+index size: 7048 kB (table 26 MB)

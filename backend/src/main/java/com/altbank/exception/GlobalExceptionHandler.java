@@ -1,6 +1,7 @@
 package com.altbank.exception;
 
 import com.altbank.domain.ErrorCode;
+import com.altbank.logging.ExceptionSanitizer;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -75,7 +76,10 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> handleUnexpected(Exception ex, HttpServletRequest req) {
-        log.error("unhandled exception", kv("errorCategory", ErrorCode.INTERNAL_ERROR.name()), kv("path", req.getRequestURI()), ex);
+        // Never log the raw exception: its message/stack trace may contain database row data (see ExceptionSanitizer).
+        ExceptionSanitizer.Summary s = ExceptionSanitizer.summarize(ex);
+        log.error("unhandled exception", kv("errorCategory", ErrorCode.INTERNAL_ERROR.name()), kv("path", req.getRequestURI()),
+                kv("exception", s.type()), kv("rootCause", s.rootType()), kv("sqlState", s.sqlState()), kv("location", s.location()));
         return build(ErrorCode.INTERNAL_ERROR, "An unexpected error occurred.", req, null);
     }
 

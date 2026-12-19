@@ -4,8 +4,6 @@ import com.altbank.domain.TransactionCommand;
 import com.altbank.domain.TransactionResult;
 import com.altbank.transaction.BoundedWorkerPool;
 import com.altbank.transaction.TransactionProcessor;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,46 +17,37 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import javax.sql.DataSource;
-import java.lang.management.ManagementFactory;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Collectors;
 
 /**
  * Runs the same deterministic workload with 1/5/10/20 (configurable) worker threads and writes measured results.
  * DESTRUCTIVE: truncates transaction tables and resets perf account balances - use a dedicated database and
  * set perf.confirm-reset=true (env PERF_CONFIRM_RESET=true).
+ *
+ * Scope: the transaction engine is called directly through a bounded worker pool; HTTP, JWT and rate limiting are
+ * deliberately not part of the measurement (stated in every generated report). Observation (wait events, pool
+ * usage) is done by {@link PerfMonitor} on its own connection so it does not disturb the workers; the report text
+ * is produced by {@link PerfReportWriter}.
  */
 @Component
 @ConditionalOnProperty(name = "perf.enabled", havingValue = "true")
 public class PerformanceRunner implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(PerformanceRunner.class);
-    private static final String WAIT_SQL = """
-            SELECT COALESCE(wait_event_type, 'None') || ':' || COALESCE(wait_event, 'running') AS wait, COUNT(*) AS n
-            FROM pg_stat_activity
-            WHERE datname = current_database() AND state = 'active' AND backend_type = 'client backend'
-              AND pid <> pg_backend_pid()
-            GROUP BY 1""";
-
+    private boolean monitorOnSeparateDatabase;
     private final JdbcTemplate jdbc;
     private final DataSource dataSource;
     private final TransactionProcessor processor;
@@ -72,6 +61,16 @@ public class PerformanceRunner implements ApplicationRunner {
     @Value("${perf.initial-balance:20000.00}") private BigDecimal initialBalance;
     @Value("${perf.output-dir:performance/results}") private String outputDir;
     @Value("${perf.confirm-reset:false}") private boolean confirmReset;
+    @Value("${spring.datasource.url}") private String datasourceUrl;
+    @Value("${spring.datasource.username}") private String datasourceUser;
+    @Value("${spring.datasource.password}") private String datasourcePassword;
+    /** Optional override; default: same server, maintenance database "postgres". */
+    @Value("${perf.monitor-url:}") private String monitorUrl;
+    /**
+     * PostgreSQL backends publish their statistics lazily (at most once per second, and up to 10 s later when idle),
+     * so pg_stat_database deltas are only complete after this settle time. Not part of the timed section.
+     */
+    @Value("${perf.stats-settle-millis:11000}") private long statsSettleMillis;
 
     public PerformanceRunner(JdbcTemplate jdbc, DataSource dataSource, TransactionProcessor processor,
                              ConfigurableApplicationContext context) {
@@ -89,6 +88,7 @@ public class PerformanceRunner implements ApplicationRunner {
         }
         int exit = 1;
         try {
+            requirePoolLargeEnoughForAllRuns();
             ensureDataset();
             List<TransactionCommand> workload = new WorkloadGenerator(accountCount, hotAccounts, seed).generate(transactions);
             log.info("workload generated: {} requests, seed={}, accounts={}", workload.size(), seed, accountCount);
@@ -104,6 +104,20 @@ public class PerformanceRunner implements ApplicationRunner {
         }
         final int code = exit;
         System.exit(SpringApplication.exit(context, () -> code));
+    }
+
+    /**
+     * Every run must use the same pool and that pool must never be the limit: with fewer pooled connections than
+     * workers the higher worker counts would be throttled by configuration instead of by the database.
+     */
+    private void requirePoolLargeEnoughForAllRuns() throws java.sql.SQLException {
+        int maxWorkers = workerCounts.stream().mapToInt(Integer::intValue).max().orElse(1);
+        int pool = dataSource.unwrap(HikariDataSource.class).getMaximumPoolSize();
+        if (pool < maxWorkers) {
+            throw new IllegalStateException("Hikari maximum-pool-size (" + pool + ") must be >= the largest worker count ("
+                    + maxWorkers + ") for a fair benchmark. Set HIKARI_MAX_POOL_SIZE (scripts/run-perf.sh uses 32).");
+        }
+        log.info("fair-benchmark check passed: pool size {} >= largest worker count {}", pool, maxWorkers);
     }
 
     // ------------------------------------------------------------------ dataset
@@ -132,11 +146,12 @@ public class PerformanceRunner implements ApplicationRunner {
     private PerfResult runOnce(int workers, List<TransactionCommand> workload) throws Exception {
         resetState();
         HikariDataSource hikari = dataSource.unwrap(HikariDataSource.class);
+        Thread.sleep(statsSettleMillis);             // let pg_stat_database absorb the reset before the "before" snapshot
         Map<String, Long> dbBefore = dbStats();
-        Sampler sampler = new Sampler(hikari);
-        Thread samplerThread = new Thread(sampler, "perf-sampler");
-        samplerThread.setDaemon(true);
-        samplerThread.start();
+        String targetDb = jdbc.queryForObject("SELECT current_database()", String.class);
+        PerfMonitor monitor = new PerfMonitor(hikari, monitorUrl.isBlank() ? PerfMonitor.maintenanceUrl(datasourceUrl) : monitorUrl,
+                datasourceUrl, datasourceUser, datasourcePassword, targetDb);
+        monitor.start();
 
         List<CompletableFuture<TransactionResult>> futures = new ArrayList<>(workload.size());
         long elapsedNanos;
@@ -154,9 +169,8 @@ public class PerformanceRunner implements ApplicationRunner {
             }
             elapsedNanos = System.nanoTime() - start;
         }
-        sampler.stop();
-        samplerThread.join(2_000);
-        Thread.sleep(1_500);                         // let pg_stat_database flush before the "after" snapshot
+        monitor.stop();
+        Thread.sleep(statsSettleMillis);             // let every backend publish its statistics (see statsSettleMillis)                         // let pg_stat_database flush before the "after" snapshot
         Map<String, Long> dbAfter = dbStats();
 
         long success = 0, rejected = 0, failed = 0, duplicates = 0, unexpected = 0;
@@ -195,17 +209,20 @@ public class PerformanceRunner implements ApplicationRunner {
 
         String[] invariants = checkInvariants(workload);
         boolean ok = invariants[0].equals("OK") && unexpected == 0;
-        Map<String, Long> waits = sampler.waitSamples.entrySet().stream()
+        Map<String, Long> waits = monitor.waitSamples().entrySet().stream()
                 .sorted(Map.Entry.<String, Long>comparingByValue(Comparator.reverseOrder()))
-                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (a, b) -> a, java.util.LinkedHashMap::new));
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (a, b) -> a, LinkedHashMap::new));
+        monitorOnSeparateDatabase = !monitor.sameDatabase();
+        // If the monitor had to share the benchmark database, remove its own autocommit queries from the commit count.
+        long commits = delta(dbAfter, dbBefore, "xact_commit") - (monitor.sameDatabase() ? monitor.samplesTaken() : 0);
 
         PerfResult result = new PerfResult(workers, workload.size(), Math.round(elapsedSeconds * 1000), tps, success, rejected,
-                failed, duplicates, unexpected, byCode, avg, p95, max, sampler.avgCpu(), hikari.getMaximumPoolSize(),
-                Math.max(0, sampler.maxActive.get() - 1), sampler.maxAwaiting.get(), waits, sampler.samples.get(),
-                delta(dbAfter, dbBefore, "deadlocks"), delta(dbAfter, dbBefore, "xact_commit"),
+                failed, duplicates, unexpected, byCode, avg, p95, max, monitor.avgCpu(), hikari.getMaximumPoolSize(),
+                monitor.maxActiveConnections(), monitor.maxThreadsAwaitingConnection(), waits, monitor.samplesTaken(),
+                delta(dbAfter, dbBefore, "deadlocks"), commits,
                 delta(dbAfter, dbBefore, "xact_rollback"), delta(dbAfter, dbBefore, "blks_read"),
                 delta(dbAfter, dbBefore, "blks_hit"), ok, invariants[1], "");
-        result = withBottleneck(result);
+        result = result.withObservedBottleneck(describeBottleneck(result));
         log.info("workers={} time={}s tps={} success={} rejected={} failed={} replays={} invariants={}", workers,
                 String.format("%.2f", elapsedSeconds), String.format("%.0f", tps), success, rejected, failed, duplicates,
                 ok ? "OK" : "VIOLATED");
@@ -271,7 +288,7 @@ public class PerformanceRunner implements ApplicationRunner {
     }
 
     /** Rule-based summary of the measured signals; the written analysis in docs/performance builds on it. */
-    private PerfResult withBottleneck(PerfResult r) {
+    private static String describeBottleneck(PerfResult r) {
         long total = Math.max(1, r.waitEventSamples().values().stream().mapToLong(Long::longValue).sum());
         long lock = share(r, "Lock:");
         long io = share(r, "IO:");
@@ -287,12 +304,7 @@ public class PerformanceRunner implements ApplicationRunner {
         if (r.deadlocksDelta() > 0) {
             parts.add(r.deadlocksDelta() + " deadlock(s) detected by PostgreSQL");
         }
-        return new PerfResult(r.workers(), r.totalRequests(), r.elapsedMillis(), r.transactionsPerSecond(), r.success(),
-                r.rejected(), r.failed(), r.duplicatesReplayed(), r.unexpectedErrors(), r.outcomesByErrorCode(),
-                r.latencyAvgMs(), r.latencyP95Ms(), r.latencyMaxMs(), r.avgProcessCpuLoad(), r.hikariMaxPoolSize(),
-                r.hikariMaxActiveObserved(), r.hikariMaxThreadsAwaitingObserved(), r.waitEventSamples(), r.samplesTaken(),
-                r.deadlocksDelta(), r.commitsDelta(), r.rollbacksDelta(), r.blocksReadDelta(), r.blocksHitDelta(),
-                r.invariantsOk(), r.invariantReport(), String.join("; ", parts));
+        return String.join("; ", parts);
     }
 
     private static long share(PerfResult r, String prefix) {
@@ -304,112 +316,15 @@ public class PerformanceRunner implements ApplicationRunner {
         return 100.0 * part / total;
     }
 
-    // ------------------------------------------------------------------ sampling
-
-    /** Polls PostgreSQL wait events, the Hikari pool and process CPU while a run is in progress. */
-    private final class Sampler implements Runnable {
-        final Map<String, Long> waitSamples = new ConcurrentHashMap<>();
-        final AtomicInteger maxActive = new AtomicInteger();
-        final AtomicInteger maxAwaiting = new AtomicInteger();
-        final AtomicLong samples = new AtomicLong();
-        private final AtomicBoolean running = new AtomicBoolean(true);
-        private final HikariDataSource hikari;
-        private double cpuSum;
-        private long cpuCount;
-
-        Sampler(HikariDataSource hikari) {
-            this.hikari = hikari;
-        }
-
-        void stop() {
-            running.set(false);
-        }
-
-        double avgCpu() {
-            return cpuCount == 0 ? -1 : cpuSum / cpuCount;
-        }
-
-        @Override
-        public void run() {
-            var os = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
-            try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(WAIT_SQL)) {
-                while (running.get()) {
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            waitSamples.merge(rs.getString("wait"), rs.getLong("n"), Long::sum);
-                        }
-                    }
-                    samples.incrementAndGet();
-                    var pool = hikari.getHikariPoolMXBean();
-                    if (pool != null) {
-                        maxActive.accumulateAndGet(pool.getActiveConnections(), Math::max);
-                        maxAwaiting.accumulateAndGet(pool.getThreadsAwaitingConnection(), Math::max);
-                    }
-                    double cpu = os.getProcessCpuLoad();
-                    if (cpu >= 0) {
-                        cpuSum += cpu;
-                        cpuCount++;
-                    }
-                    Thread.sleep(50);
-                }
-            } catch (Exception e) {
-                if (running.get()) {
-                    log.warn("sampler stopped: {}", e.toString());
-                }
-            }
-        }
-    }
-
     // ------------------------------------------------------------------ reporting
 
     private void writeReports(List<PerfResult> results, int total) throws Exception {
-        String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-        Path dir = Path.of(outputDir);
-        Files.createDirectories(dir);
-        ObjectMapper mapper = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
         String pgVersion = jdbc.queryForObject("SELECT version()", String.class);
-        Map<String, Object> doc = new java.util.LinkedHashMap<>();
-        doc.put("generatedAt", stamp);
-        doc.put("java", System.getProperty("java.version"));
-        doc.put("availableProcessors", Runtime.getRuntime().availableProcessors());
-        doc.put("postgres", pgVersion);
-        doc.put("requests", total);
-        doc.put("accounts", accountCount);
-        doc.put("seed", seed);
-        doc.put("results", results);
-        Files.writeString(dir.resolve("perf-" + stamp + ".json"), mapper.writeValueAsString(doc));
-
-        StringBuilder md = new StringBuilder();
-        md.append("# ALT Bank performance run ").append(stamp).append("\n\n");
-        md.append("Measured on: Java ").append(System.getProperty("java.version")).append(", ")
-                .append(Runtime.getRuntime().availableProcessors()).append(" logical CPUs, ").append(pgVersion).append("\n\n");
-        md.append("Workload: ").append(total).append(" requests (seed ").append(seed).append(", ").append(accountCount)
-                .append(" accounts), identical for every run. Replays = deliberate duplicate transactionIds (idempotent, no second effect).\n\n");
-        md.append("| Workers | Requests | Time (s) | Success | Rejected | Failed | Replays | TPS | Speed-up | Avg / P95 latency (ms) | Hikari pool (max / peak active) | Invariants |\n");
-        md.append("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:--|\n");
-        double baseTps = results.get(0).transactionsPerSecond();
-        for (PerfResult r : results) {
-            md.append(String.format("| %d | %d | %.2f | %d | %d | %d | %d | %.0f | %.2fx | %d / %d | %d / %d | %s |%n",
-                    r.workers(), r.totalRequests(), r.elapsedMillis() / 1000.0, r.success(), r.rejected(), r.failed(),
-                    r.duplicatesReplayed(), r.transactionsPerSecond(), r.transactionsPerSecond() / baseTps,
-                    r.latencyAvgMs(), r.latencyP95Ms(), r.hikariMaxPoolSize(), r.hikariMaxActiveObserved(),
-                    r.invariantsOk() ? "OK" : "VIOLATED"));
-        }
-        md.append("\n## Database bottleneck signals (measured)\n\n");
-        for (PerfResult r : results) {
-            md.append("### ").append(r.workers()).append(" worker(s)\n\n");
-            md.append("- ").append(r.observedBottleneck()).append("\n");
-            md.append(String.format("- avg process CPU load %.0f%%; commits %d, rollbacks %d, deadlocks %d; buffer hits %d / reads %d%n",
-                    Math.max(0, r.avgProcessCpuLoad()) * 100, r.commitsDelta(), r.rollbacksDelta(), r.deadlocksDelta(),
-                    r.blocksHitDelta(), r.blocksReadDelta()));
-            md.append("- top wait events (samples of active backends): ").append(r.waitEventSamples().entrySet().stream()
-                    .limit(6).map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.joining(", "))).append("\n");
-            md.append("- outcomes by error code: ").append(r.outcomesByErrorCode()).append("\n");
-            md.append("- invariant check: ").append(r.invariantReport()).append("\n\n");
-        }
-        Files.writeString(dir.resolve("perf-" + stamp + ".md"), md.toString());
-        Files.writeString(dir.resolve("latest.md"), md.toString());
-        System.out.println(md);
-        log.info("results written to {}", dir.toAbsolutePath());
+        int pool = dataSource.unwrap(HikariDataSource.class).getMaximumPoolSize();
+        var info = new PerfReportWriter.RunInfo(total, accountCount, hotAccounts, seed, pgVersion, pool,
+                monitorOnSeparateDatabase, workerCounts);
+        Path latest = PerfReportWriter.write(Path.of(outputDir), results, info);
+        System.out.println(Files.readString(latest));
+        log.info("results written to {}", latest.getParent().toAbsolutePath());
     }
 }

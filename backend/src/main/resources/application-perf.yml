@@ -4,8 +4,10 @@ spring:
     locations: classpath:db/migration
   datasource:
     hikari:
+      # Fair benchmark: constant for all runs and >= the largest worker count (the runner aborts otherwise).
+      # scripts/run-perf.sh sets HIKARI_MAX_POOL_SIZE explicitly so the API value from .env is not picked up here.
       maximum-pool-size: ${HIKARI_MAX_POOL_SIZE:32}
-      minimum-idle: 32
+      minimum-idle: ${HIKARI_MAX_POOL_SIZE:32}
 server:
   port: 0
 springdoc:
@@ -18,3 +20,5 @@ altbank:
     secret: ${ALT_JWT_SECRET}
 perf:
   enabled: true
+  # pg_stat_database is published lazily by the backends; wait this long around each run before reading it
+  stats-settle-millis: 11000

@@ -3,9 +3,9 @@
 ```mermaid
 erDiagram
   CUSTOMER ||--o{ ACCOUNT : owns
-  CUSTOMER ||--o{ APP_USER : "logs in as (customers only)"
-  ACCOUNT  ||--o{ BANK_TRANSACTION : "source of"
-  ACCOUNT  ||--o{ BANK_TRANSACTION : "destination of"
+  CUSTOMER o|--o{ APP_USER : "optional customer link"
+  ACCOUNT o|--o{ BANK_TRANSACTION : "source of"
+  ACCOUNT o|--o{ BANK_TRANSACTION : "destination of"
   BANK_TRANSACTION ||--|{ TRANSACTION_AUDIT : "state changes"
   BANK_TRANSACTION ||--o| FAILED_TRANSACTION : "failure detail"
 
